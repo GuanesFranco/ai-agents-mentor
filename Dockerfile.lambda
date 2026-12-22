@@ -1,0 +1,30 @@
+FROM python:3.12-slim
+
+# AWS Lambda Web Adapter: traduce invocaciones de Lambda Function URL a HTTP estándar para FastAPI/Uvicorn
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.8.4 /lambda-adapter /opt/extensions/lambda-adapter
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    FASTEMBED_CACHE_PATH=/app/.cache/fastembed \
+    HF_HOME=/app/.cache/hf \
+    PYTHONPATH=/app/src \
+    PORT=8000 \
+    AWS_LWA_READINESS_CHECK_PATH=/health \
+    AWS_LWA_ASYNC_INIT=true \
+    HOME=/tmp
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY pyproject.toml .
+COPY src ./src
+COPY data/raw ./data/raw
+
+# Pre-descarga el modelo ONNX e indexa los PDF en build time; permisos de lectura para el UID sandbox de Lambda
+RUN python -m agents_mentor ingest && chmod -R a+rX /app/.cache /app/data /app/src
+ENV HF_HUB_OFFLINE=1
+
+EXPOSE 8000
+CMD ["python", "-m", "agents_mentor", "serve", "--host", "0.0.0.0", "--port", "8000"]

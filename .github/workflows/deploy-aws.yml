@@ -1,0 +1,84 @@
+name: Deploy AWS Lambda (OIDC)
+
+on:
+  workflow_dispatch:
+    inputs:
+      aws_region:
+        description: "Región de AWS para el despliegue"
+        required: true
+        default: "us-east-2"
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: aws-actions/setup-sam@v2
+
+      - name: Configure AWS credentials via OIDC (sin access keys estáticas)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ inputs.aws_region }}
+
+      - name: Build container image with SAM
+        env:
+          DOCKER_BUILDKIT: "0"
+          BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+        run: sam build
+
+      - name: Deploy Lambda Function URL
+        run: >-
+          sam deploy
+          --stack-name iam-knowledge-bot
+          --region ${{ inputs.aws_region }}
+          --no-confirm-changeset
+          --no-fail-on-empty-changeset
+          --resolve-s3
+          --resolve-image-repos
+          --capabilities CAPABILITY_IAM
+          --parameter-overrides
+          OpenAiCompatApiKey="${{ secrets.OPENAI_COMPAT_API_KEY }}"
+          OriginVerifySecret="${{ secrets.ORIGIN_VERIFY_SECRET }}"
+
+      - name: Verify live public deployment & anti-bypass security
+        run: |
+          LAMBDA_URL=$(aws cloudformation describe-stacks \
+            --stack-name iam-knowledge-bot \
+            --region "${{ inputs.aws_region }}" \
+            --query "Stacks[0].Outputs[?OutputKey=='BotUrl'].OutputValue" \
+            --output text)
+          PUBLIC_URL="https://d1nj8cdkeyh0rq.cloudfront.net/"
+
+          # 1. Confirmar que el acceso directo a la Lambda sin header secreto devuelve 403
+          DIRECT_CODE=$(curl -s -o /dev/null -w "%{http_code}" "${LAMBDA_URL}")
+          echo "DIRECT_LAMBDA_STATUS=${DIRECT_CODE}"
+          if [ -n "${{ secrets.ORIGIN_VERIFY_SECRET }}" ] && [ "${DIRECT_CODE}" != "403" ]; then
+            echo "ERROR: Direct Lambda access was not blocked (got ${DIRECT_CODE})"
+            exit 1
+          fi
+
+          # 2. Confirmar que CloudFront responde 200 en /health, / y POST /chat
+          HEALTH=$(curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "${PUBLIC_URL}health")
+          echo "HEALTH=${HEALTH}"
+          curl -fsS "${PUBLIC_URL}" | grep -q "AI Agents Mentor"
+          CHAT=$(curl -fsS -X POST "${PUBLIC_URL}chat" \
+            -H "Content-Type: application/json" \
+            -d '{"session_id":"aws-smoke","message":"¿Qué es MCP?"}')
+          echo "CHAT=${CHAT}"
+          {
+            echo "## Deploy público en AWS completado"
+            echo ""
+            echo "- **URL pública (CloudFront):** ${PUBLIC_URL}"
+            echo "- **Anti-bypass directo a Lambda:** HTTP \`${DIRECT_CODE}\` (bloqueado)"
+            echo "- **Health:** \`${HEALTH}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

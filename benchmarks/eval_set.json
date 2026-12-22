@@ -1,0 +1,29 @@
+{
+  "questions": [
+    {"q": "¿Cuál es la diferencia entre un workflow y un agente de IA?", "any_groups": [["workflow", "flujo", "predefinid", "código", "code"], ["agente", "agent", "dinámic", "autónom", "herramienta", "tool"]]},
+    {"q": "¿Cómo se estructura una Agent Skill con SKILL.md?", "any_groups": [["skill.md", "frontmatter", "yaml", "name", "description"], ["progressive", "progresiv", "scripts", "references", "carpeta", "directorio"]]},
+    {"q": "¿Para qué sirve el archivo AGENTS.md en un proyecto?", "any_groups": [["readme", "instrucciones", "instructions", "guía", "contexto"], ["coding", "código", "repositorio", "proyecto", "comandos", "tests"]]},
+    {"q": "¿Qué es MCP (Model Context Protocol) y cuáles son sus componentes?", "any_groups": [["host", "client", "cliente", "server", "servidor"], ["tool", "herramienta", "resource", "recurso", "prompt", "estándar", "standard"]]},
+    {"q": "¿Qué es context engineering y cómo evitar la degradación del contexto?", "any_groups": [["context", "contexto", "rot", "degrad", "ventana", "window"], ["compact", "resum", "notas", "note", "subagent", "just-in-time", "memoria"]]},
+    {"q": "¿Cómo diseñar buenas herramientas (tools) para agentes de IA?", "any_groups": [["nombre", "name", "parámetro", "parameter", "descripci", "esquema", "schema"], ["token", "error", "concis", "claro", "ambigu"]]},
+    {"q": "¿Cuáles son los principales riesgos de seguridad en aplicaciones con LLMs y agentes según OWASP?", "any_groups": [["prompt injection", "inyección", "injection"], ["excessive agency", "agencia", "permisos", "datos sensibles", "disclosure", "system prompt"]]},
+    {"q": "¿Cuál es la capital de Francia?", "off_topic": true}
+  ],
+  "conversations": [
+    {
+      "name": "seguimiento_skills_y_agentes",
+      "turns": [
+        {"q": "¿Qué son las Agent Skills y cómo funciona SKILL.md?", "any_groups": [["skill.md", "skill"], ["yaml", "frontmatter", "instrucciones", "progressive", "progresiv"]]},
+        {"q": "¿Y qué carpetas opcionales puede incluir?", "any_groups": [["scripts"], ["references", "assets"]]},
+        {"q": "¿En qué se diferencia de AGENTS.md?", "any_groups": [["agents.md", "readme", "proyecto", "repositorio"], ["skill", "demanda", "progressive", "progresiv", "reutiliz"]]}
+      ]
+    },
+    {
+      "name": "seguimiento_contexto_y_harnesses",
+      "turns": [
+        {"q": "¿Por qué los agentes largos fallan entre sesiones o ventanas de contexto?", "any_groups": [["context", "ventana", "window", "sesión", "session"], ["memoria", "estado", "state", "progreso", "progress"]]},
+        {"q": "¿Cómo ayuda un harness con agente inicializador a resolver eso?", "any_groups": [["initializer", "inicializador", "progress", "progreso", "git", "archivo", "file"]]}
+      ]
+    }
+  ]
+}

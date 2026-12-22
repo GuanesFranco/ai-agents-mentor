@@ -1,0 +1,86 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: AI Agents Mentor — FastAPI + ChromaDB RAG serverless on AWS Lambda (Container Image + Function URL)
+
+Parameters:
+  LlmModel:
+    Type: String
+    Default: qwen/qwen3.8-27b
+    Description: Modelo open source compatible con OpenAI (ej. qwen/qwen3.8-27b, Meta-Llama-3.1-8B-Instruct, gemma-3-27b-it)
+  OpenAiCompatBaseUrl:
+    Type: String
+    Default: https://api.groq.com/openai/v1
+    Description: Base URL del proveedor compatible con OpenAI (Groq, GitHub Models o Google AI Studio)
+  OpenAiCompatApiKey:
+    Type: String
+    NoEcho: true
+    Description: API key o token del proveedor LLM (no se expone en logs ni outputs)
+  MemoryStrategy:
+    Type: String
+    Default: vector
+    AllowedValues: [buffer, summary, vector]
+    Description: Estrategia de memoria conversacional por defecto
+  OriginVerifySecret:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Secreto compartido entre CloudFront y FastAPI para bloquear acceso directo a la Lambda
+  CorsOrigins:
+    Type: String
+    Default: https://d1nj8cdkeyh0rq.cloudfront.net
+    Description: Origenes CORS permitidos (dominio de CloudFront o dominio propio)
+
+Resources:
+  IamKnowledgeBotFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Architectures:
+        - x86_64
+      MemorySize: 1536
+      Timeout: 60
+      EphemeralStorage:
+        Size: 512
+      Environment:
+        Variables:
+          LLM_PROVIDER: openai_compat
+          OPENAI_COMPAT_BASE_URL: !Ref OpenAiCompatBaseUrl
+          OPENAI_COMPAT_API_KEY: !Ref OpenAiCompatApiKey
+          LLM_MODEL: !Ref LlmModel
+          LLM_MAX_TOKENS: "700"
+          LLM_TIMEOUT_S: "50"
+          MEMORY_STRATEGY: !Ref MemoryStrategy
+          RATE_LIMIT_RPM: "20"
+          GLOBAL_RATE_LIMIT_RPM: "60"
+          DISABLE_DOCS: "true"
+          CORS_ORIGINS: !Ref CorsOrigins
+          ORIGIN_VERIFY_SECRET: !Ref OriginVerifySecret
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins:
+            - !Ref CorsOrigins
+          AllowMethods:
+            - GET
+            - POST
+            - DELETE
+          AllowHeaders:
+            - Content-Type
+            - X-Origin-Verify
+    Metadata:
+      Dockerfile: Dockerfile.lambda
+      DockerContext: .
+      DockerTag: latest
+
+  IamKnowledgeBotPublicInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref IamKnowledgeBotFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  BotUrl:
+    Description: URL HTTPS pública de la Lambda Function URL (API + UI web)
+    Value: !GetAtt IamKnowledgeBotFunctionUrl.FunctionUrl

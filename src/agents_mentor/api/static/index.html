@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Asistente práctico para aprender a diseñar, configurar y evaluar agentes de IA desde cero: workflows, skills (SKILL.md), AGENTS.md, memoria, MCP y seguridad.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_AR">
+<meta property="og:title" content="AI Agents Mentor — Creá y configurá agentes de IA desde cero">
+<meta property="og:description" content="Aprendé y configurá agentes de IA con guías oficiales: workflows vs. agentes, SKILL.md, AGENTS.md, context engineering, memoria, MCP, evals y seguridad OWASP.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="AI Agents Mentor">
+<meta name="twitter:description" content="Asistente RAG con memoria propia en Python y despliegue serverless en AWS para aprender a crear agentes de IA desde cero.">
+<title>AI Agents Mentor</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="backdrop" class="backdrop" hidden></div>
+
+<aside id="sidebar" aria-label="Historial de conversaciones">
+  <div class="sidebar-head">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="6" width="16" height="12" rx="3"/>
+          <path d="M12 2v4M9 12h.01M15 12h.01M9.5 15.5c.8.6 1.6.9 2.5.9s1.7-.3 2.5-.9"/>
+        </svg>
+      </span>
+      <span class="brand-name">AI Agents Mentor</span>
+    </div>
+    <button id="collapse-sidebar" class="icon-btn" type="button" aria-label="Ocultar barra lateral" title="Ocultar barra lateral">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+    </button>
+  </div>
+
+  <button id="new-chat" class="btn-new" type="button">
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    <span>Nuevo chat</span>
+  </button>
+
+  <section class="history" aria-labelledby="history-heading">
+    <h2 id="history-heading" class="history-heading">Recientes</h2>
+    <ul id="chat-list" class="chat-list"></ul>
+    <p id="history-empty" class="history-empty">Tus conversaciones aparecerán acá.</p>
+  </section>
+
+  <footer class="sidebar-foot">
+    <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+    <span id="meta-model" class="status-text">Conectando…</span>
+  </footer>
+</aside>
+
+<main>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="open-sidebar" class="icon-btn" type="button" aria-label="Mostrar barra lateral" title="Mostrar barra lateral" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      </button>
+      <span id="topbar-title" class="topbar-title">AI Agents Mentor</span>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="settings-btn" class="toolbar-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-popover">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/>
+          <circle cx="16" cy="6" r="2"/>
+          <circle cx="10" cy="12" r="2"/>
+          <circle cx="18" cy="18" r="2"/>
+        </svg>
+        <span>Ajustes</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="settings-popover" class="popover" role="dialog" aria-label="Ajustes de memoria conversacional" hidden>
+    <div class="popover-head">
+      <h3>Memoria de la conversación</h3>
+      <p>Cómo recuerda el asistente los turnos previos dentro de cada chat.</p>
+    </div>
+    <div class="strategy-list" role="radiogroup" aria-label="Estrategia de memoria">
+      <button type="button" class="strategy-opt" role="radio" aria-checked="true" data-strategy="vector">
+        <span class="strategy-top">
+          <span class="strategy-name">Vectorial</span>
+          <span class="strategy-tag">Por defecto</span>
+        </span>
+        <span class="strategy-desc">Recupera los turnos pasados más relevantes y conserva el último intercambio.</span>
+      </button>
+      <button type="button" class="strategy-opt" role="radio" aria-checked="false" data-strategy="buffer">
+        <span class="strategy-top">
+          <span class="strategy-name">Buffer</span>
+        </span>
+        <span class="strategy-desc">Conserva literales los últimos turnos de la conversación.</span>
+      </button>
+      <button type="button" class="strategy-opt" role="radio" aria-checked="false" data-strategy="summary">
+        <span class="strategy-top">
+          <span class="strategy-name">Resumen progresivo</span>
+        </span>
+        <span class="strategy-desc">Compacta los turnos anteriores para optimizar el contexto en chats largos.</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+
+  <div class="composer-wrap">
+    <form id="form" autocomplete="off">
+      <textarea id="input" rows="1" maxlength="2000" placeholder="Preguntá sobre agentes de IA, SKILL.md, AGENTS.md, memoria, MCP…" aria-label="Mensaje"></textarea>
+      <button id="send" type="submit" aria-label="Enviar mensaje" disabled>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+      </button>
+    </form>
+    <p class="disclaimer">AI Agents Mentor puede cometer errores. Verificá las configuraciones antes de llevarlas a producción.</p>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

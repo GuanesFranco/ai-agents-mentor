@@ -1,0 +1,122 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Bootstrap 1-click para federación OIDC entre GitHub Actions y AWS IAM (cero access keys estáticas)
+
+Parameters:
+  GitHubOwner:
+    Type: String
+    Default: GuanesFranco
+    Description: Usuario u organización de GitHub
+  GitHubRepo:
+    Type: String
+    Default: ai-agents-mentor
+    Description: Nombre del repositorio de GitHub
+  GitHubBranch:
+    Type: String
+    Default: main
+    Description: Rama autorizada para desplegar en AWS
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+
+  GitHubActionsDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: iam-knowledge-bot-github-deploy
+      Description: Rol temporal asumido por GitHub Actions vía OIDC para desplegar iam-knowledge-bot con AWS SAM
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub "repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/${GitHubBranch}"
+                  - !Sub "repo:${GitHubOwner}@*/${GitHubRepo}@*:ref:refs/heads/${GitHubBranch}"
+      Policies:
+        - PolicyName: SamDeployPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CloudFormationAccess
+                Effect: Allow
+                Action:
+                  - cloudformation:*
+                Resource:
+                  - !Sub "arn:aws:cloudformation:*:${AWS::AccountId}:stack/iam-knowledge-bot*/*"
+                  - !Sub "arn:aws:cloudformation:*:${AWS::AccountId}:stack/aws-sam-cli-managed-default*/*"
+              - Sid: SamTransformAccess
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                Resource:
+                  - "arn:aws:cloudformation:*:aws:transform/Serverless-2016-10-31"
+              - Sid: SamArtifactsS3
+                Effect: Allow
+                Action:
+                  - s3:*
+                Resource:
+                  - "arn:aws:s3:::aws-sam-cli-managed-default*"
+                  - "arn:aws:s3:::aws-sam-cli-managed-default*/*"
+              - Sid: EcrAuth
+                Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: EcrRepoAndImages
+                Effect: Allow
+                Action:
+                  - ecr:*
+                Resource:
+                  - !Sub "arn:aws:ecr:*:${AWS::AccountId}:repository/iamknowledgebot*"
+                  - !Sub "arn:aws:ecr:*:${AWS::AccountId}:repository/iam-knowledge-bot*"
+                  - !Sub "arn:aws:ecr:*:${AWS::AccountId}:repository/aws-sam-cli-managed-default*"
+              - Sid: LambdaManagement
+                Effect: Allow
+                Action:
+                  - lambda:*
+                Resource:
+                  - !Sub "arn:aws:lambda:*:${AWS::AccountId}:function:iam-knowledge-bot*"
+              - Sid: ExecutionRoleManagement
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:PassRole
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                Resource:
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/iam-knowledge-bot-*"
+              - Sid: CloudWatchLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:DeleteLogGroup
+                  - logs:DescribeLogGroups
+                  - logs:PutRetentionPolicy
+                  - logs:TagResource
+                Resource:
+                  - !Sub "arn:aws:logs:*:${AWS::AccountId}:log-group:/aws/lambda/iam-knowledge-bot*"
+
+Outputs:
+  DeployRoleArn:
+    Description: Copiá este ARN y guardalo en GitHub Secret AWS_DEPLOY_ROLE_ARN
+    Value: !GetAtt GitHubActionsDeployRole.Arn

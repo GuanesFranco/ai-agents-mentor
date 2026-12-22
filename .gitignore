@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+data/chroma/
+finetune/out/
+finetune/dataset.jsonl
+*.egg-info/
+.idea/
+.vscode/

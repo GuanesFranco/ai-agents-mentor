@@ -1,0 +1,11 @@
+# Ejemplo de Modelfile para cargar un modelo fine-tuneado (GGUF) en Ollama
+# Uso: ollama create agents-mentor-lora -f finetune/Modelfile.example
+
+FROM ./out/agents-mentor-qwen2.5-1.5b-q4_k_m.gguf
+
+PARAMETER temperature 0.1
+PARAMETER num_ctx 4096
+
+SYSTEM """Sos AI Agents Mentor, un asistente experto en diseñar, configurar y evaluar agentes de IA desde cero.
+Respondé SIEMPRE en español, de forma clara, didáctica y práctica, usando ÚNICAMENTE la información del CONTEXTO provisto.
+Si el contexto no contiene la respuesta, decí que no encontraste esa información en la documentación; no inventes."""
