@@ -53,6 +53,17 @@ def test_off_topic_does_not_call_llm(service, fake_llm, settings):
     assert fake_llm.calls == []
 
 
+def test_greetings_and_capabilities_reply_naturally_without_llm(service, fake_llm, settings):
+    with TestClient(create_app(settings, service)) as c:
+        r1 = c.post("/chat", json={"session_id": "s-hi", "message": "hola"})
+        r2 = c.post("/chat", json={"session_id": "s-hi", "message": "y sobre que temas me podes hablar?"})
+        r3 = c.post("/chat", json={"session_id": "s-hi", "message": "gracias!"})
+    assert "AI Agents Mentor" in r1.json()["answer"]
+    assert "SKILL.md" in r2.json()["answer"]
+    assert "De nada" in r3.json()["answer"]
+    assert fake_llm.calls == []
+
+
 def test_validation_rejects_bad_input(service, settings):
     with TestClient(create_app(settings, service)) as c:
         assert c.post("/chat", json={"session_id": "../x", "message": "hola"}).status_code == 422

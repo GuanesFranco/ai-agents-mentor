@@ -5,6 +5,8 @@ Pasos fijos y determinísticos; el LLM interviene solo al generar la respuesta
 """
 
 import logging
+import re
+import unicodedata
 
 from agents_mentor.domain.models import ChatResponse, Message, RetrievedChunk, Source
 from agents_mentor.llm.clients import LLMClient
@@ -29,6 +31,83 @@ NO_CONTEXT_ANSWER = (
     "instrucciones (AGENTS.md), context engineering, memoria, harnesses, diseño de herramientas, "
     "MCP, sistemas multi-agente, evaluaciones o seguridad OWASP para LLMs."
 )
+
+GREETING_ANSWER = (
+    "¡Hola! Soy **AI Agents Mentor**. Te ayudo a aprender a diseñar, configurar y evaluar agentes de IA desde cero.\n\n"
+    "Podés preguntarme sobre:\n"
+    "- **Fundamentos:** cuándo usar un workflow vs. un agente autónomo.\n"
+    "- **Instrucciones y Skills:** cómo crear y estructurar `AGENTS.md` y `SKILL.md`.\n"
+    "- **Contexto, memoria y harnesses:** cómo evitar la degradación del contexto y mantener estado entre sesiones.\n"
+    "- **Herramientas y MCP:** diseño de *tools* y arquitectura de Model Context Protocol.\n"
+    "- **Multi-agentes, evaluaciones y seguridad:** subagentes, *evals* y riesgos OWASP.\n\n"
+    "¿Por qué tema te gustaría arrancar?"
+)
+
+CAPABILITIES_ANSWER = (
+    "Puedo ayudarte con todo lo necesario para diseñar, configurar y llevar a producción agentes de IA desde cero:\n\n"
+    "1. **Workflows vs. Agentes:** cuándo conviene código determinístico y cuándo un bucle autónomo (*chaining*, *routing*, *orchestrator-workers*).\n"
+    "2. **Instrucciones (`AGENTS.md`):** cómo escribir reglas claras, comandos y límites para agentes de código.\n"
+    "3. **Agent Skills (`SKILL.md`):** estructura de carpetas (`scripts/`, `references/`, `assets/`), frontmatter YAML y *progressive disclosure*.\n"
+    "4. **Context Engineering y Memoria:** cómo evitar *context rot*, compactación, notas estructuradas y estrategias de memoria.\n"
+    "5. **Harnesses para tareas largas:** agente inicializador vs. agente ejecutor y persistencia de progreso entre sesiones.\n"
+    "6. **Herramientas (*Tools*) y MCP:** cómo diseñar contratos de herramientas claros y conectar servidores Model Context Protocol.\n"
+    "7. **Sistemas Multi-Agente:** orquestadores, subagentes en paralelo y control de presupuesto de tokens.\n"
+    "8. **Evaluaciones y Seguridad (OWASP):** *graders*, `pass@k`, defensa contra *prompt injection* y *excessive agency*.\n\n"
+    "Si estás arrancando de cero, probá preguntarme: *\"¿Qué diferencia hay entre un workflow y un agente?\"* o *\"¿Cómo armo mi primer `SKILL.md`?\"*."
+)
+
+THANKS_ANSWER = (
+    "¡De nada! Cuando quieras seguimos viendo cómo armar o mejorar tu agente "
+    "(skills, `AGENTS.md`, memoria, MCP, evaluaciones o seguridad)."
+)
+
+_GREETING_RE = re.compile(
+    r"^(hola+|buenas?(?:\s+(?:dias?|tardes?|noches?))?|hey+|hi+|hello+|que\s+tal|como\s+estas|buen\s+dia)[!?.,\s]*$"
+)
+_THANKS_RE = re.compile(
+    r"^(muchas\s+)?(gracias|genial|perfecto|buenisimo|joya|barbaro|chau|adios|hasta\s+luego)[!?.,\s]*$"
+)
+_CAPABILITY_PATTERNS = (
+    "sobre que temas",
+    "de que temas",
+    "que temas",
+    "de que me podes hablar",
+    "de que puedes hablar",
+    "sobre que me podes hablar",
+    "en que me podes ayudar",
+    "en que me puedes ayudar",
+    "como me podes ayudar",
+    "como me puedes ayudar",
+    "que sabes hacer",
+    "que podes hacer",
+    "que puedes hacer",
+    "quien sos",
+    "quien eres",
+    "que sos",
+    "por donde arranco",
+    "por donde empiezo",
+    "como empiezo",
+)
+
+
+def _norm_intent(text: str) -> str:
+    clean = unicodedata.normalize("NFKD", text.strip().lower())
+    clean = "".join(c for c in clean if not unicodedata.combining(c))
+    clean = re.sub(r"[¿?¡!.,;:]+", " ", clean)
+    return re.sub(r"\s+", " ", clean).strip()
+
+
+def _canned_reply(message: str) -> str | None:
+    norm = _norm_intent(message)
+    if not norm:
+        return None
+    if _GREETING_RE.match(norm):
+        return GREETING_ANSWER
+    if _THANKS_RE.match(norm):
+        return THANKS_ANSWER
+    if len(norm.split()) <= 14 and any(p in norm for p in _CAPABILITY_PATTERNS):
+        return CAPABILITIES_ANSWER
+    return None
 
 # Palabras que indican una pregunta de seguimiento que depende del historial
 _FOLLOWUP_HINTS = (
@@ -62,6 +141,14 @@ class ChatService:
 
     async def chat(self, session_id: str, message: str, memory_strategy: str | None = None) -> ChatResponse:
         memory = self.sessions.get(session_id, memory_strategy)
+        canned = _canned_reply(message)
+        if canned is not None:
+            await memory.add_turn(message, canned)
+            return ChatResponse(
+                session_id=session_id, answer=canned, sources=[], model=self.llm.model,
+                memory_strategy=memory.strategy, prompt_tokens=0, completion_tokens=0, latency_ms=0.0,
+            )
+
         history = await memory.context(message)
         query = await self._retrieval_query(message, history)
         hits = self.retriever.search(query)
