@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from agents_mentor.api.main import build_service, create_app
 from agents_mentor.config import Settings
 from agents_mentor.llm.clients import LLMError
-from agents_mentor.services.chat import NO_CONTEXT_ANSWER
+from agents_mentor.services.chat import FALLBACK_SYSTEM_PROMPT
 
 
 @pytest.fixture
@@ -46,22 +46,15 @@ def test_memory_is_sent_on_second_turn(service, fake_llm, settings):
     assert any(m.role == "assistant" and m.content == "Respuesta simulada" for m in second)
 
 
-def test_off_topic_does_not_call_llm(service, fake_llm, settings):
+def test_no_hits_uses_strict_conversational_fallback_prompt(service, fake_llm, settings):
     with TestClient(create_app(settings, service)) as c:
-        r = c.post("/chat", json={"session_id": "s3", "message": "zzzz qqqq milanesas"})
-    assert r.json()["answer"] == NO_CONTEXT_ANSWER
-    assert fake_llm.calls == []
-
-
-def test_greetings_and_capabilities_reply_naturally_without_llm(service, fake_llm, settings):
-    with TestClient(create_app(settings, service)) as c:
-        r1 = c.post("/chat", json={"session_id": "s-hi", "message": "hola"})
-        r2 = c.post("/chat", json={"session_id": "s-hi", "message": "y sobre que temas me podes hablar?"})
-        r3 = c.post("/chat", json={"session_id": "s-hi", "message": "gracias!"})
-    assert "AI Agents Mentor" in r1.json()["answer"]
-    assert "SKILL.md" in r2.json()["answer"]
-    assert "De nada" in r3.json()["answer"]
-    assert fake_llm.calls == []
+        r_hi = c.post("/chat", json={"session_id": "s-fb", "message": "hola como estas?"})
+        r_off = c.post("/chat", json={"session_id": "s-fb", "message": "cuantos goles hizo messi?"})
+    assert r_hi.status_code == 200 and r_hi.json()["sources"] == []
+    assert r_off.status_code == 200 and r_off.json()["sources"] == []
+    assert fake_llm.calls[0][0].content == FALLBACK_SYSTEM_PROMPT
+    assert fake_llm.calls[1][0].content == FALLBACK_SYSTEM_PROMPT
+    assert "CONTEXTO:" not in fake_llm.calls[1][-1].content
 
 
 def test_validation_rejects_bad_input(service, settings):
