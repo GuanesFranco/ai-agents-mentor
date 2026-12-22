@@ -1,25 +1,25 @@
-# Arquitectura Técnica — AI Agents Mentor
+# Arquitectura — AI Agents Mentor
 
-## 1. Visión general de la aplicación
+## 1. Flujo general de la aplicación
 
 ```mermaid
 flowchart LR
-    U["Usuario (navegador)"] -->|"1. HTTPS"| CF["Amazon CloudFront + Edge Guard (USD 0)"]
-    CF -->|"Scanner / ruta o método inválido / >16 KB"| BLK["Bloqueo en borde 403/404/405/413"]
+    U["Usuario (navegador)"] -->|"1. HTTPS"| CF["Amazon CloudFront + Edge Guard"]
+    CF -->|"Escaneo / ruta o método inválido / >16 KB"| BLK["Bloqueo en el borde (403/404/405/413)"]
     CF -->|"2. Ruta válida + X-Origin-Verify"| API["FastAPI en AWS Lambda"]
     API -->|"3. Valida origen + Rate limit"| SVC["ChatService"]
     SVC --> MEM[("Memoria por sesión (vector / buffer / summary)")]
-    SVC --> RET["Retriever híbrido"]
-    RET --> CH[("ChromaDB (332 chunks + embeddings ONNX)")]
-    RET -->|"Sin hits"| FB["Fallback conversacional estricto"]
-    RET -->|"Top-5 chunks"| LLM["LLM open source (Ollama / Groq)"]
+    SVC --> RET["Buscador híbrido"]
+    RET --> CH[("ChromaDB (332 fragmentos + embeddings ONNX)")]
+    RET -->|"Sin resultados"| FB["Fallback conversacional estricto"]
+    RET -->|"Top-5 fragmentos"| LLM["LLM open source (Ollama / Groq)"]
     FB --> LLM
-    subgraph Offline ["Pipeline de ingesta (offline / build time)"]
-      PDF["10 guías oficiales de Agentes IA"] --> ING["Limpieza, chunking y embeddings"] --> CH
+    subgraph Offline ["Ingesta (offline / build time)"]
+      PDF["10 guías oficiales"] --> ING["Limpieza, cortes y embeddings"] --> CH
     end
 ```
 
-## 2. Flujo de un turno (secuencia)
+## 2. Secuencia de una consulta
 
 ```mermaid
 sequenceDiagram
@@ -28,45 +28,45 @@ sequenceDiagram
     participant A as API (FastAPI / Lambda)
     participant S as ChatService
     participant M as Memoria
-    participant R as Retriever
+    participant R as Buscador
     participant L as LLM
     C->>E: POST /chat {session_id, message, memory_strategy?}
     E->>E: Valida ruta, método, Content-Type, <=16KB y User-Agent
     E->>A: Reenvía con header secreto X-Origin-Verify
-    A->>A: Valida X-Origin-Verify + Rate limit IP/global + Pydantic
+    A->>A: Valida X-Origin-Verify, rate limit y Pydantic
     A->>S: chat(session_id, message, memory_strategy)
     S->>M: context(message)
-    M-->>S: historial (según estrategia)
-    S->>S: Reescribe consulta si es seguimiento corto
+    M-->>S: historial según la estrategia elegida
+    S->>S: Enriquecimiento si es pregunta de seguimiento corta
     S->>R: search(query)
-    R-->>S: top-k chunks con score
-    alt sin chunks sobre el umbral (0.25)
+    R-->>S: top-5 fragmentos con score
+    alt sin fragmentos sobre el umbral (0.25)
         S->>L: [FALLBACK_SYSTEM_PROMPT + últimos turnos + mensaje]
-        L-->>S: saludo natural o rechazo estricto off-topic
-    else hay contexto documental
+        L-->>S: saludo natural o rechazo fuera de tema
+    else con contexto documental
         S->>L: [SYSTEM_PROMPT + historial + CONTEXTO + pregunta]
-        L-->>S: respuesta con citas + tokens + latencia
+        L-->>S: respuesta con citas, tokens y latencia
     end
     S->>M: add_turn(pregunta original, respuesta)
-    S-->>A: ChatResponse (answer, sources, métricas)
-    A-->>C: 200 JSON (con headers CSP/HSTS)
+    S-->>A: ChatResponse (respuesta, fuentes y métricas)
+    A-->>C: 200 JSON con headers de seguridad
 ```
 
-## 3. Recuperación híbrida cross-lingual (ES → EN)
+## 3. Búsqueda híbrida (español sobre guías en inglés)
 
 ```mermaid
 flowchart TD
     Q["Pregunta en español"] --> ACR["Expansión de siglas (MCP, SKILL.md, AGENTS.md, OWASP...)"]
-    ACR --> E["Embedding multilingüe (ONNX)"] --> V["Similitud coseno vs. 332 chunks"]
+    ACR --> E["Embedding multilingüe (ONNX)"] --> V["Similitud coseno contra 332 fragmentos"]
     ACR --> T["Tokenización + glosario ES a EN"] --> B["BM25"]
-    V --> F["Fusión: 0.7 vec + 0.3 léxico (gate semántico)"]
+    V --> F["Fusión: 70% vectorial + 30% léxico (con filtro semántico)"]
     B --> F
     F --> K["Top-5"] --> Th{"¿score >= 0.25?"}
     Th -->|sí| CTX["Contexto documental para el LLM"]
     Th -->|no| FB["Fallback conversacional estricto"]
 ```
 
-## 4. Estrategias de memoria (100% propias en Python)
+## 4. Estrategias de memoria (hechas a mano en Python)
 
 ```mermaid
 flowchart LR
@@ -74,52 +74,51 @@ flowchart LR
       b1["Últimos N turnos literales"]
     end
     subgraph Summary ["Summary"]
-      s1["Resumen incremental vía LLM"] --- s2["Últimos turnos literales"]
+      s1["Resumen incremental con LLM"] --- s2["Últimos turnos literales"]
     end
     subgraph Vector ["Vector (por defecto)"]
-      v1["Cada turno embebido en Chroma"] --> v2["Top-k turnos similares + último turno"]
+      v1["Cada turno se embebe en Chroma"] --> v2["Trae los turnos más parecidos + el último"]
     end
 ```
 
-## 5. Infraestructura serverless y CI/CD en AWS (USD 0 Always Free)
+## 5. Infraestructura y CI/CD en AWS
 
 ```mermaid
 flowchart TD
-    GH["GitHub Actions (deploy-aws.yml)"] -->|"1. JWT OIDC (sin llaves fijas)"| STS["AWS IAM + STS (Rol temporal)"]
+    GH["GitHub Actions (deploy-aws.yml)"] -->|"1. Token OIDC (sin llaves fijas)"| STS["AWS IAM + STS (Rol temporal)"]
     STS -->|"2. Template SAM"| S3["Amazon S3"]
-    STS -->|"3. Imagen Docker (Lifecycle: 2 imgs)"| ECR["Amazon ECR"]
-    STS -->|"4. IaC declarativa"| CFN["AWS CloudFormation / SAM"]
+    STS -->|"3. Imagen Docker (Lifecycle: últimas 2)"| ECR["Amazon ECR"]
+    STS -->|"4. Infraestructura como código"| CFN["AWS CloudFormation / SAM"]
     CFN --> LAM["AWS Lambda (Container Image + Web Adapter)"]
     ECR --> LAM
     USER["Usuario"] -->|"HTTPS"| CF["Amazon CloudFront + Edge Guard"]
     CF -->|"X-Origin-Verify"| FURL["Lambda Function URL (directo = 403)"]
     FURL --> LAM
-    LAM -->|"Logs 14d + Dashboard + 2 Alarmas"| CW["Amazon CloudWatch"]
-    LAM -->|"Inferencia"| GROQ["Groq API (qwen/qwen3.8-27b)"]
-    BUD["AWS Budgets (alerta > USD 0,01)"] -.->|"Monitoreo de costo"| CFN
+    LAM -->|"Logs (14 días) + Dashboard + Alarmas"| CW["Amazon CloudWatch"]
+    LAM -->|"Llamada al modelo"| GROQ["Groq API (qwen/qwen3.8-27b)"]
 ```
 
-## 6. Defensa en profundidad (USD 0,00 Always Free)
+## 6. Seguridad por capas
 
-| Capa | Control | Costo mensual |
+| Capa | Qué usamos | Qué protege |
 |---|---|---|
-| Borde CDN | **Amazon CloudFront** (HTTPS obligatorio, HTTP/2+3, Shield Standard, `SecurityHeadersPolicy`) | USD 0 *(Always Free: 1 TB / 10M req)* |
-| Edge Security Guard | **CloudFront Function** (`aws/cloudfront-edge-guard.js`): allowlist de rutas y métodos, bloqueo de scanners (`sqlmap`, `nikto`, `nuclei`, etc.), validación de `Content-Type` y tope de `16 KB` antes de invocar Lambda | USD 0 *(Always Free: 2M invocaciones)* |
-| Anti-bypass de origen | Header secreto `X-Origin-Verify` validado en tiempo constante (`hmac.compare_digest`); acceso directo a Lambda devuelve `403` | USD 0 |
-| Aplicación (FastAPI) | Rate limit por IP (`20 req/min`) + tope global (`60 req/min`), límite de payload (`413`), headers `CSP`/`HSTS`/`X-Frame-Options`, CORS acotado, `/docs` desactivado | USD 0 |
-| RAG & LLM | Fallback conversacional estricto (saludos sí, temas ajenos prohibidos), defensa contra *prompt injection*, reintentos respetando `Retry-After` | USD 0 |
-| Costos y Observabilidad | **ECR Lifecycle Policy** (últimas 2 imágenes), **CloudWatch Logs** retención 14 días, Dashboard + 2 Alarmas Always Free y **AWS Budgets** alerta USD 0,01 | USD 0 *(Always Free)* |
+| Borde CDN | **Amazon CloudFront** + `SecurityHeadersPolicy` | HTTPS obligatorio, distribución global y ocultamiento del origen |
+| Guardia en el borde | **CloudFront Function** (`aws/cloudfront-edge-guard.js`) | Deja pasar solo rutas y métodos válidos, corta scanners (`/.env`, `/wp-admin`, `/docs`, `sqlmap`, `nikto`, `nuclei`), valida `Content-Type` y bloquea cargas mayores a 16 KB antes de tocar Lambda |
+| Anti-bypass | Header secreto `X-Origin-Verify` validado con `hmac.compare_digest` | Rechaza con `403` cualquier pedido directo a la URL de Lambda |
+| API (FastAPI) | `src/agents_mentor/api/main.py` | Rate limit por IP (`20/min`) y global (`60/min`), límite de tamaño (`413`), headers `CSP`/`HSTS`/`X-Frame-Options`, CORS acotado y `/docs` oculto |
+| Chat y LLM | `src/agents_mentor/services/chat.py` y `clients.py` | Fallback estricto para saludos vs. temas ajenos, protección contra *prompt injection* y reintentos respetando `Retry-After` |
+| Observabilidad | **CloudWatch** + **ECR Lifecycle** | Dashboard de tráfico/latencia/errores, 2 alarmas, logs retenidos 14 días (sin guardar prompts privados) y limpieza automática de imágenes viejas |
 
-## 7. API HTTP y módulos
+## 7. Mapa de módulos
 
-| Capa | Módulo | Responsabilidad |
+| Capa | Archivo / Carpeta | Responsabilidad |
 |---|---|---|
-| Config | `src/agents_mentor/config.py` | Variables de entorno validadas (`pydantic-settings`) |
-| Dominio | `src/agents_mentor/domain/models.py` | Contratos tipados (`ChatRequest`, `ChatResponse`, `SessionInfo`) |
-| Ingesta | `src/agents_mentor/ingestion/pipeline.py` | PDF -> chunks -> ChromaDB (idempotente) |
-| Retrieval | `src/agents_mentor/retrieval/retriever.py` | Búsqueda híbrida (vectorial + BM25 + glosario y siglas ES→EN) |
-| Memoria | `src/agents_mentor/memory/strategies.py` | 3 estrategias propias + `SessionStore` con cambio dinámico y limpieza |
-| LLM | `src/agents_mentor/llm/clients.py` | Ollama / OpenAI-compat, retries con backoff y `Retry-After` |
-| Servicio | `src/agents_mentor/services/chat.py` | Orquestación, reescritura de seguimientos, prompt RAG y fallback estricto |
-| Storage | `src/agents_mentor/storage/vectorstore.py` | `FastEmbedder` ONNX y copia a `/tmp` en *cold start* de Lambda |
-| API/UI | `src/agents_mentor/api/` | FastAPI, middlewares de seguridad, UI estática con Markdown seguro |
+| Configuración | `src/agents_mentor/config.py` | Variables de entorno validadas con `pydantic-settings` |
+| Contratos | `src/agents_mentor/domain/models.py` | Modelos Pydantic (`ChatRequest`, `ChatResponse`, `SessionInfo`) |
+| Ingesta | `src/agents_mentor/ingestion/pipeline.py` | Lectura de PDF, limpieza, cortes y guardado en ChromaDB |
+| Búsqueda | `src/agents_mentor/retrieval/retriever.py` | Búsqueda híbrida (vectorial + BM25 + glosario y siglas) |
+| Memoria | `src/agents_mentor/memory/strategies.py` | Las 3 estrategias propias y el `SessionStore` |
+| LLM | `src/agents_mentor/llm/clients.py` | Clientes Ollama y OpenAI-compatible con reintentos |
+| Servicio | `src/agents_mentor/services/chat.py` | Orquestación de cada turno, seguimiento y prompts |
+| Almacenamiento | `src/agents_mentor/storage/vectorstore.py` | Embeddings ONNX y copia del índice a `/tmp` en Lambda |
+| API y UI | `src/agents_mentor/api/` | Endpoints FastAPI, middlewares de seguridad y frontend estático |

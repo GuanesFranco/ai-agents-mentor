@@ -1,49 +1,42 @@
-# Decisiones de diseño
+# Decisiones técnicas
 
-## 1. Arquitectura: workflow RAG, no agente
-El flujo es fijo (`memoria → recuperación → prompt → LLM → memoria`) y solo la redacción de la respuesta necesita un LLM. Un agente con herramientas agregaría no-determinismo, latencia y costo sin beneficio. No se usan LangChain/LlamaIndex: el pipeline completo son líneas legibles, testeables y sin dependencias opacas (cumpliendo la restricción de no delegar la memoria a librerías externas).
+## 1. Flujo fijo en Python en vez de un framework pesado
+El recorrido de cada consulta siempre tiene los mismos pasos (`memoria → búsqueda → prompt → LLM → guardar turno`). Programarlo directo en Python con FastAPI, `httpx` y ChromaDB evita dependencias pesadas como LangChain o LlamaIndex, deja todo legible, fácil de testear y permite controlar al detalle las 3 estrategias de memoria.
 
-## 2. "Entrenar el LLM con los documentos": RAG como base, LoRA como experimento
-- **RAG (solución principal).** Con 10 PDF chicos y que cambian, RAG da respuestas **actualizadas y citables** sin reentrenar, algo que el fine-tuning no garantiza (memoriza mal hechos puntuales y alucina con seguridad). Actualizar el conocimiento = reindexar (`python -m agents_mentor ingest`).
-- **Fine-tuning LoRA (experimento opcional).** `finetune/` genera un dataset de preguntas/respuestas sintéticas desde los chunks (`sample_dataset.jsonl` incluido) y entrena un adaptador QLoRA (`train_lora.py`). Sirve para adaptar *estilo y formato* (respuestas en español, ceñidas al contexto), no para inyectar hechos. Requiere GPU, por eso es un script aparte y no está en el camino crítico.
+## 2. RAG como base y LoRA como experimento aparte
+- **RAG (arquitectura principal):** las especificaciones de agentes (MCP, `SKILL.md`, `AGENTS.md`, prácticas de contexto) cambian rápido y hace falta citar documento y página. Con RAG alcanza con reemplazar los PDF y volver a correr `python -m agents_mentor ingest`.
+- **Fine-tuning QLoRA (en `finetune/`):** se incluye un pipeline separado (`build_dataset.py` y `train_lora.py`) para mostrar que el fine-tuning sirve para ajustar estilo o formato, no para guardar documentación técnica que cambia seguido.
 
-## 3. Modelos
-- **LLM local por defecto:** **`qwen2.5:3b`** vía Ollama (sin costo, sin enviar datos a terceros). Se eligió en base al benchmark empírico (`benchmarks/results/models.md`): obtuvo la mejor calidad (**0.88**) y fue más rápido en CPU (**38.1 s** prom.) que `llama3.2` (**0.76** / **53.1 s**) y que `llama3.2:1b` (**0.69** / **33.4 s**). Los tres modelos rechazaron correctamente la pregunta fuera de tema.
-- **Embeddings:** `paraphrase-multilingual-MiniLM-L12-v2` (ONNX vía `fastembed`, sin PyTorch → imagen Docker liviana). Necesario porque los documentos están en **inglés** y las preguntas en **español**.
-- **Deploy web:** las plataformas gratuitas no tienen GPU; se usa el mismo código con `LLM_PROVIDER=openai_compat` apuntando a un proveedor que sirve modelos open source (p. ej. `llama-3.1-8b-instant` en Groq). Cambia solo una variable de entorno.
+## 3. Modelos y embeddings
+- **Local:** `qwen2.5:3b` con Ollama. Salió primero en el benchmark local en CPU (**0.88** de calidad en **38.1 s** promedio, mejor que `llama3.2` 3B y `llama3.2:1b`).
+- **Producción:** el mismo código con `LLM_PROVIDER=openai_compat` apunta a `qwen/qwen3.8-27b` en Groq, logrando **1.00 (8/8)** en el set de evaluación con **1.3–1.6 s** por consulta normal.
+- **Embeddings:** `paraphrase-multilingual-MiniLM-L12-v2` corriendo sobre ONNX (`fastembed`), sin PyTorch para mantener la imagen Docker liviana y entender consultas en español sobre guías en inglés.
 
-## 4. Recuperación híbrida
-Prueba real sobre los PDF indexados: las consultas en español sobre documentación técnica en inglés con siglas cortas (`MCP`, `SKILL.md`, `AGENTS.md`, `OWASP`) pierden señal con búsqueda puramente vectorial. Se combinó **similitud vectorial multilingüe + BM25 + glosario y expansión determinística de siglas ES→EN** con fusión `0.7·vectorial + 0.3·léxico` (atenuando el aporte léxico cuando la similitud semántica es baja para evitar ruido fuera de tema). Resultado: **1.00 (8/8)** en el benchmark en producción. Todo es determinístico y gratis (corre antes del LLM).
+## 4. Búsqueda híbrida y expansión de siglas
+Buscar solo con vectores suele fallar cuando alguien pregunta en español por siglas cortas en inglés (`MCP`, `SKILL.md`, `AGENTS.md`, `OWASP`). Por eso combinamos **70% búsqueda vectorial + 30% BM25** con un glosario español-inglés y expansión previa de siglas clave.
 
 Además:
-- La ingesta normaliza guiones y artefactos de PDF para obtener **332 chunks** limpios a partir de las 10 guías oficiales.
-- **Umbral de relevancia:** si ningún chunk lo supera, el bot responde que no encontró la información **sin llamar al LLM** (ahorra latencia y evita alucinaciones).
-- **Seguimientos:** si la pregunta es corta y referencial ("¿y por qué?", "en ese flujo", "¿cómo lo armo?"), la consulta de búsqueda se enriquece con la pregunta anterior.
+- Si la pregunta es corta y depende del turno anterior (*"¿y qué carpetas lleva?"*, *"¿en qué se diferencia?"*), se enriquece la búsqueda con la última pregunta del usuario antes de buscar.
+- Si ningún fragmento supera el umbral (`0.25`), el flujo pasa a un prompt de respaldo que responde natural a saludos y dudas generales sobre el asistente, pero rechaza cualquier pregunta ajena a Ingeniería de Agentes.
 
-## 5. Memoria (implementada en la API, sin librerías con memoria)
-Tres estrategias intercambiables en tiempo de ejecución (`MEMORY_STRATEGY` por defecto o `memory_strategy` en `POST /chat`), aisladas por `session_id`:
+## 5. Memoria propia en la API
+Las tres estrategias se pueden alternar por sesión o por consulta (`memory_strategy`):
 
-| Estrategia | Cómo funciona | Pros | Contras |
+| Estrategia | Cómo funciona | Ventaja | Desventaja |
 |---|---|---|---|
-| `buffer` | Últimos N turnos literales | Simple, cero llamadas extra | Olvida lo viejo; tokens crecen hasta N |
-| `summary` | Resumen incremental (vía LLM) + últimos turnos | Recuerda lo antiguo con pocos tokens | Una llamada extra al LLM; el resumen pierde detalle |
-| `vector` | Cada turno se embebe en Chroma; se recuperan los más similares + el último turno | Recuerda lo *relevante* en conversaciones largas | Puede perder el hilo cronológico |
+| `buffer` | Guarda los últimos N turnos literales | Simple y sin llamadas extra | Si el chat se alarga, olvida lo viejo y manda más tokens |
+| `summary` | Resume turnos viejos con el LLM y deja recientes literales | Ocupa menos contexto | Suma una llamada al LLM y puede perder detalles finos |
+| `vector` | Embebe cada turno en Chroma y trae los más parecidos + el último | Recuerda lo relevante en chats largos | Puede perder orden estricto en temas muy parecidos |
 
-**Hallazgos del benchmark (`benchmarks/results/memory.md`, `llama3.2`, 7 turnos en 2 conversaciones):**
-- **`vector`** empató la calidad global (**0.86**) y en seguimientos (**0.80**) de `buffer`, reduciendo la latencia total en CPU en **34%** (**269.5 s** vs **407.1 s**) y usando menos tokens de prompt (`7366` vs `7662`).
-- **`summary`** logró el menor consumo de tokens de prompt (`7170`) y la menor latencia total (**248.9 s**), pero perdió detalle técnico en seguimientos (**0.60** vs **0.80**).
+En el benchmark de memoria (`benchmarks/results/memory.md`), **`vector`** empató la precisión máxima de `buffer` (**0.86** global y **0.80** en seguimientos) bajando la latencia total en CPU un **34%**. En memoria se guarda solo la pregunta original del usuario (no el bloque largo de contexto) para no inflar tokens. Al borrar una sesión (`DELETE /sessions/{id}`), se elimina también su colección en ChromaDB.
 
-En memoria se guarda la **pregunta original** (no el prompt con contexto), para no inflar tokens. Al reiniciar una sesión (`DELETE /sessions/{id}`) o cambiar de estrategia, la colección vectorial de ChromaDB asociada se elimina explícitamente y `upsert` evita colisiones de IDs.
-
-## 6. Robustez y seguridad
-- **Prompt injection:** el prompt de sistema trata el contexto como *datos*, no instrucciones; prohíbe revelar instrucciones o cambiar de rol.
-- **Validación:** `session_id` solo `[\w-]`, máximo 64 caracteres; mensaje ≤ 2000 caracteres.
-- **Prevención XSS en la UI:** las respuestas del asistente pasan por un escape estricto de entidades HTML (`&`, `<`, `>`, `"`, `'`) *antes* de aplicar el formateo Markdown (listas, negritas, encabezados y bloques de código). Los mensajes de usuario y errores se insertan siempre con `textContent`.
-- **Fallas del LLM:** reintentos con backoff exponencial + jitter solo en 429/5xx/red; el cliente recibe HTTP 502 genérico (sin filtrar detalles internos).
-- **Secretos:** solo por variables de entorno (`SecretStr`); `.env` ignorado por git; contenedor ejecutado como usuario no-root (`app`) con caché de embeddings propio (`/app/.cache`).
-- **Observabilidad:** cada turno loguea modelo, estrategia, tokens y latencia (sin el texto del usuario).
+## 6. Seguridad y estabilidad
+- **Prompt injection:** el contexto documental se trata siempre como datos y nunca como instrucciones.
+- **Validación:** `session_id` acotado a letras, números, `-` y `_` (máximo 64 caracteres) y mensajes de hasta 2000 caracteres.
+- **Prevención XSS en la UI:** el texto del bot pasa por escape de HTML antes de renderizar Markdown, y los mensajes del usuario se insertan con `textContent`.
+- **Errores del modelo:** reintentos con espera exponencial en `429`, `5xx` y cortes de red, respetando el header `Retry-After`. Si falla todo, la API devuelve un `502` genérico sin filtrar detalles internos.
+- **Privacidad en logs:** solo se registran modelo, estrategia, tokens, cantidad de resultados y latencia. Nunca se loguea el texto del usuario ni secretos.
 
 ## 7. Limitaciones conocidas
-- Las sesiones viven en memoria del proceso (con colecciones vectoriales persistidas en `data/chroma` para `vector`): al escalar a varias réplicas habría que usar Redis o un backend compartido.
-- Los conteos de tokens son los del proveedor; si no los informa se estiman (~4 caracteres/token).
-- En CPU, un modelo de 3B genera ~6–8 tokens/s: las respuestas tardan ~35–55 s. En producción o demo web se recomienda GPU o un proveedor open source hosteado (p. ej. Groq).
+- Las sesiones viven en la memoria y el disco temporal (`/tmp`) de la instancia activa. Si Lambda recicla el contenedor por inactividad, la sesión arranca limpia (para persistir sesiones entre múltiples instancias se recomienda DynamoDB o Redis).
+- Si el proveedor del LLM no devuelve conteo exacto de tokens, se estima en ~4 caracteres por token.
