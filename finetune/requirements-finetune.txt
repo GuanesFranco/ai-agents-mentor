@@ -1,5 +1,5 @@
 torch
-transformers>=4.44
+transformers>=5.27.1
 datasets
 peft>=0.12
 trl>=0.11
