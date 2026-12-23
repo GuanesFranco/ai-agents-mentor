@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: aws-actions/setup-sam@v2
+      - uses: aws-actions/setup-sam@v3
 
       - name: Configure AWS credentials via OIDC (sin access keys estáticas)
         uses: aws-actions/configure-aws-credentials@v4
