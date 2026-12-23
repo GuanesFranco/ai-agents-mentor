@@ -138,10 +138,15 @@ def test_ui_serves_index_html(service, settings):
 def test_rate_limit_blocks_excessive_requests(service, tmp_path):
     rl_settings = Settings(chroma_dir=tmp_path / "rl", min_relevance=0.2, rate_limit_rpm=2, _env_file=None)
     with TestClient(create_app(rl_settings, service)) as c:
-        assert c.post("/chat", json={"session_id": "rl1", "message": "MCP herramientas"}).status_code == 200
-        assert c.post("/chat", json={"session_id": "rl1", "message": "MCP herramientas"}).status_code == 200
-        r3 = c.post("/chat", json={"session_id": "rl1", "message": "MCP herramientas"})
+        # Spoofear el primer valor de X-Forwarded-For no puede evadir el límite por IP real
+        assert c.post("/chat", json={"session_id": "rl1", "message": "MCP herramientas"}, headers={"X-Forwarded-For": "9.9.9.1, 203.0.113.5"}).status_code == 200
+        assert c.post("/chat", json={"session_id": "rl1", "message": "MCP herramientas"}, headers={"X-Forwarded-For": "9.9.9.2, 203.0.113.5"}).status_code == 200
+        r3 = c.post("/chat", json={"session_id": "rl1", "message": "MCP herramientas"}, headers={"X-Forwarded-For": "9.9.9.3, 203.0.113.5"})
         assert r3.status_code == 429
+        # CloudFront-Viewer-Address tiene prioridad y también aplica en /sessions/{id}
+        assert c.get("/sessions/rl1", headers={"CloudFront-Viewer-Address": "198.51.100.10:44321"}).status_code == 200
+        assert c.get("/sessions/rl1", headers={"CloudFront-Viewer-Address": "198.51.100.10:55110"}).status_code == 200
+        assert c.get("/sessions/rl1", headers={"CloudFront-Viewer-Address": "198.51.100.10:60001"}).status_code == 429
 
 
 def test_global_rate_limit_blocks_across_ips(service, tmp_path):

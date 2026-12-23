@@ -76,3 +76,15 @@ async def test_sessions_are_isolated_and_switch_strategy(chroma_client, embedder
     store.reset("a")
     assert store.info("a") == ("buffer", 0)
     assert await store.get("a").context("x") == []
+
+
+async def test_session_store_evicts_oldest_when_capped():
+    evicted = []
+    store = SessionStore(lambda sid, strat: BufferMemory(2), max_sessions=2, on_reset=evicted.append)
+    await store.get("s1").add_turn("q1", "a1")
+    await store.get("s2").add_turn("q2", "a2")
+    await store.get("s3").add_turn("q3", "a3")
+    assert evicted == ["s1"]
+    assert store.info("s1") == ("buffer", 0)
+    assert store.info("s2") == ("buffer", 1)
+    assert store.info("s3") == ("buffer", 1)

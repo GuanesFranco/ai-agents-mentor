@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-    U["Usuario (navegador)"] -->|"1. HTTPS"| CF["Amazon CloudFront + Edge Guard"]
+    U["Usuario (navegador)"] -->|"1. HTTPS"| CF["AWS WAF + CloudFront + Edge Guard"]
     CF -->|"Escaneo / ruta o método inválido / >16 KB"| BLK["Bloqueo en el borde (403/404/405/413)"]
     CF -->|"2. Ruta válida + X-Origin-Verify"| API["FastAPI en AWS Lambda"]
     API -->|"3. Valida origen + Rate limit"| SVC["ChatService"]
@@ -91,7 +91,7 @@ flowchart TD
     STS -->|"4. Infraestructura como código"| CFN["AWS CloudFormation / SAM"]
     CFN --> LAM["AWS Lambda (Container Image + Web Adapter)"]
     ECR --> LAM
-    USER["Usuario"] -->|"HTTPS"| CF["Amazon CloudFront + Edge Guard"]
+    USER["Usuario"] -->|"HTTPS"| CF["AWS WAF + CloudFront + Edge Guard"]
     CF -->|"X-Origin-Verify"| FURL["Lambda Function URL (directo = 403)"]
     FURL --> LAM
     LAM -->|"Logs (14 días) + Dashboard + Alarmas"| CW["Amazon CloudWatch"]
@@ -102,10 +102,11 @@ flowchart TD
 
 | Capa | Qué usamos | Qué protege |
 |---|---|---|
+| Perímetro WAF | **AWS WAFv2** (`aws/waf-web-acl.json`) | Rate limit distribuido por IP en el borde (100 req / 5 min), lista de IPs/botnets de Amazon (`AmazonIpReputationList`) y reglas OWASP (`CommonRuleSet`, `KnownBadInputsRuleSet`) |
 | Borde CDN | **Amazon CloudFront** + `SecurityHeadersPolicy` | HTTPS obligatorio, distribución global y ocultamiento del origen |
 | Guardia en el borde | **CloudFront Function** (`aws/cloudfront-edge-guard.js`) | Deja pasar solo rutas y métodos válidos, corta scanners (`/.env`, `/wp-admin`, `/docs`, `sqlmap`, `nikto`, `nuclei`), valida `Content-Type` y bloquea cargas mayores a 16 KB antes de tocar Lambda |
 | Anti-bypass | Header secreto `X-Origin-Verify` validado con `hmac.compare_digest` | Rechaza con `403` cualquier pedido directo a la URL de Lambda |
-| API (FastAPI) | `src/agents_mentor/api/main.py` | Rate limit por IP (`20/min`) y global (`60/min`), límite de tamaño (`413`), headers `CSP`/`HSTS`/`X-Frame-Options`, CORS acotado y `/docs` oculto |
+| API (FastAPI) | `src/agents_mentor/api/main.py` | Rate limit por IP real (`CloudFront-Viewer-Address`, `20/min`) y global (`60/min`) en `/chat` y `/sessions`, tope `max_sessions=256`, límite de tamaño (`413`), headers `CSP`/`HSTS`/`X-Frame-Options`, CORS acotado y `/docs` oculto |
 | Chat y LLM | `src/agents_mentor/services/chat.py` y `clients.py` | Fallback estricto para saludos vs. temas ajenos, protección contra *prompt injection* y reintentos respetando `Retry-After` |
 | Observabilidad | **CloudWatch** + **ECR Lifecycle** | Dashboard de tráfico/latencia/errores, 2 alarmas, logs retenidos 14 días (sin guardar prompts privados) y limpieza automática de imágenes viejas |
 

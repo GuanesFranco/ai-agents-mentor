@@ -22,7 +22,7 @@ La aplicación sigue un flujo de pasos fijos en Python: la ingesta, la búsqueda
 
 ```mermaid
 flowchart LR
-    U["Usuario (navegador)"] -->|"1. HTTPS"| CF["Amazon CloudFront + Edge Guard"]
+    U["Usuario (navegador)"] -->|"1. HTTPS"| CF["AWS WAF + CloudFront + Edge Guard"]
     CF -->|"Escaneo / ruta o método inválido / >16 KB"| BLK["Bloqueo en el borde (403/404/405/413)"]
     CF -->|"2. Ruta válida + X-Origin-Verify"| API["FastAPI en AWS Lambda"]
     API -->|"3. Valida origen + Rate limit"| SVC["ChatService"]
@@ -60,7 +60,7 @@ flowchart TD
     STS -->|"4. Infraestructura como código"| CFN["AWS CloudFormation / SAM"]
     CFN --> LAM["AWS Lambda (Container Image 1536 MB)"]
     ECR --> LAM
-    USER["Usuario"] -->|"HTTPS"| CF["Amazon CloudFront + Edge Guard"]
+    USER["Usuario"] -->|"HTTPS"| CF["AWS WAF + CloudFront + Edge Guard"]
     CF -->|"Rutas válidas + X-Origin-Verify"| FURL["Lambda Function URL (directo = 403)"]
     FURL --> LAM
     LAM -->|"Logs (14 días) + Dashboard + Alarmas"| CW["Amazon CloudWatch"]
@@ -71,9 +71,10 @@ flowchart TD
 
 - **ChromaDB en Lambda:** en AWS Lambda el directorio `/app` es de solo lectura y solo `/tmp` permite escribir. El contenedor (`Dockerfile.lambda`) baja el modelo ONNX e indexa los 10 PDF al construirse. Al arrancar la instancia, `resolve_chroma_dir()` copia el índice (~5.5 MB) a `/tmp/agents_chroma` una sola vez para que SQLite y la memoria vectorial funcionen sin problemas.
 - **Seguridad por capas:**
+  - **AWS WAF (`aws/waf-web-acl.json`):** firewall administrado delante de CloudFront con rate limit distribuido en el borde (100 req / 5 min por IP), lista de reputación de IPs/botnets de Amazon (`AmazonIpReputationList`) y reglas OWASP (`CommonRuleSet` y `KnownBadInputsRuleSet`).
   - **Amazon CloudFront + CloudFront Function (`aws/cloudfront-edge-guard.js`):** corre en el borde antes de llegar a Lambda. Solo deja pasar rutas y métodos válidos, bloquea scanners conocidos (`/.env`, `/wp-admin`, `/docs`, `sqlmap`, `nikto`, `nuclei`), valida `Content-Type` y rechaza mensajes mayores a 16 KB.
   - **Bloqueo de acceso directo:** CloudFront agrega el header secreto `X-Origin-Verify`. Si alguien intenta entrar directo a la URL de Lambda, FastAPI responde `403`.
-  - **Protección en FastAPI:** límite de consultas por IP (`20/min`) y global (`60/min`), headers de seguridad (`CSP`, `HSTS`, `X-Frame-Options: DENY`), CORS restringido al dominio público y `/docs` desactivado en producción.
+  - **Protección en FastAPI y dependencias:** límite de consultas por IP real (`CloudFront-Viewer-Address`, `20/min`) y global (`60/min`) en `/chat` y `/sessions`, tope de sesiones en memoria (`max_sessions=256`), headers de seguridad (`CSP`, `HSTS`, `X-Frame-Options: DENY`), CORS restringido, `/docs` desactivado y alertas automáticas con **Dependabot**.
 - **Monitoreo y orden:** CloudWatch registra tráfico, latencia, tokens y errores (sin guardar el texto privado que escribe el usuario) con un dashboard, 2 alarmas y retención de logs a 14 días. ECR mantiene automáticamente solo las últimas 2 imágenes Docker.
 
 ---

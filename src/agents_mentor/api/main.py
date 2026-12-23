@@ -35,9 +35,17 @@ def _valid_session_id(session_id: str) -> bool:
 
 
 def _client_ip(request: Request) -> str:
+    # CloudFront sobreescribe CloudFront-Viewer-Address con la IP real del cliente (no falsificable)
+    viewer = request.headers.get("cloudfront-viewer-address")
+    if viewer:
+        viewer = viewer.strip()
+        if viewer.startswith("["):
+            return viewer[1:].split("]", 1)[0]
+        return viewer.rsplit(":", 1)[0]
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        # El proxy confiable agrega la IP real al final; tomar la última evita spoofing del primer valor
+        return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -167,17 +175,21 @@ def create_app(settings: Settings | None = None, service: ChatService | None = N
     async def health():
         return {"status": "ok", "model": settings.llm_model, "memory_strategy": settings.memory_strategy}
 
-    @app.post("/chat", response_model=ChatResponse)
-    async def chat(req: ChatRequest, request: Request):
+    def _enforce_rate_limit(request: Request) -> None:
         if not ip_limiter.allow(_client_ip(request)) or not global_limiter.allow("global"):
             raise HTTPException(
                 status_code=429,
                 detail="Demasiadas consultas seguidas. Esperá unos segundos e intentá de nuevo.",
             )
+
+    @app.post("/chat", response_model=ChatResponse)
+    async def chat(req: ChatRequest, request: Request):
+        _enforce_rate_limit(request)
         return await request.app.state.service.chat(req.session_id, req.message, req.memory_strategy)
 
     @app.get("/sessions/{session_id}", response_model=SessionInfo)
     async def get_session(session_id: str, request: Request):
+        _enforce_rate_limit(request)
         if not _valid_session_id(session_id):
             raise HTTPException(status_code=422, detail="session_id inválido")
         strat, turns = request.app.state.service.sessions.info(session_id)
@@ -185,6 +197,7 @@ def create_app(settings: Settings | None = None, service: ChatService | None = N
 
     @app.delete("/sessions/{session_id}", status_code=204)
     async def reset_session(session_id: str, request: Request):
+        _enforce_rate_limit(request)
         if not _valid_session_id(session_id):
             raise HTTPException(status_code=422, detail="session_id inválido")
         request.app.state.service.sessions.reset(session_id)

@@ -62,7 +62,7 @@ class BufferMemory:
 
 SUMMARY_PROMPT = (
     "Resumí en español, en máximo 120 palabras, los hechos y temas relevantes de esta "
-    "conversación sobre IAM para poder continuarla. Conservá términos técnicos."
+    "conversación sobre Ingeniería de Agentes de IA para poder continuarla. Conservá términos técnicos."
 )
 
 
@@ -157,13 +157,14 @@ class VectorMemory:
 
 
 class SessionStore:
-    """Memoria por sesión, en proceso. Permite elegir o cambiar la estrategia por sesión."""
+    """Memoria por sesión, en proceso y acotada en cantidad (evita crecimiento ilimitado en RAM / /tmp)."""
 
-    def __init__(self, factory, default_strategy: str = "buffer", on_reset=None):
+    def __init__(self, factory, default_strategy: str = "buffer", on_reset=None, max_sessions: int = 256):
         self._factory = factory
         self._arity = len(inspect.signature(factory).parameters)
         self._default_strategy = default_strategy
         self._on_reset = on_reset
+        self._max_sessions = max_sessions
         self._sessions: dict[str, Memory] = {}
 
     def _build(self, session_id: str, strategy: str) -> Memory:
@@ -178,6 +179,9 @@ class SessionStore:
             if strategy is None or current.strategy == strategy:
                 return current
             current.clear()
+        elif self._max_sessions > 0 and len(self._sessions) >= self._max_sessions:
+            oldest = next(iter(self._sessions))
+            self.reset(oldest)
         self._sessions[session_id] = self._build(session_id, target)
         return self._sessions[session_id]
 

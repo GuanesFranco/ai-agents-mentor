@@ -84,9 +84,10 @@ Pasos iniciales (una sola vez):
 
 ## 5. Seguridad y observabilidad en producción
 
+- **AWS WAFv2 (`aws/waf-web-acl.json`):** Web ACL sobre CloudFront con rate limit distribuido por IP (100 req / 5 min), lista de reputación de IPs/botnets de Amazon (`AmazonIpReputationList`) y reglas administradas OWASP (`CommonRuleSet` y `KnownBadInputsRuleSet`).
 - **Amazon CloudFront + Edge Guard (`aws/cloudfront-edge-guard.js`):** una CloudFront Function en `viewer-request` filtra rutas inválidas (`/.env`, `/wp-admin`, `/docs`), métodos no permitidos (`405`), scanners conocidos (`403`), `Content-Type` incorrecto (`415`) y cargas mayores a 16 KB (`413`) antes de llegar a Lambda.
 - **Anti-bypass del origen:** CloudFront inyecta `X-Origin-Verify`. FastAPI lo compara en tiempo constante (`hmac.compare_digest`) y rechaza con `403` cualquier pedido directo a `*.lambda-url.*.on.aws`.
-- **Protección en la API:** límite por IP (`RATE_LIMIT_RPM=20`) y global (`GLOBAL_RATE_LIMIT_RPM=60`), headers `CSP`, `HSTS`, `X-Frame-Options: DENY`, CORS restringido al dominio público y `/docs` oculto (`DISABLE_DOCS=true`).
+- **Protección en la API:** límite por IP real (`CloudFront-Viewer-Address`, `RATE_LIMIT_RPM=20`) y global (`GLOBAL_RATE_LIMIT_RPM=60`) en `/chat` y `/sessions`, tope de sesiones en memoria (`max_sessions=256`), headers `CSP`, `HSTS`, `X-Frame-Options: DENY`, CORS restringido al dominio público y `/docs` oculto (`DISABLE_DOCS=true`).
 - **Monitoreo y mantenimiento:** CloudWatch Logs con retención a 14 días, dashboard de métricas (`iam-knowledge-bot-observability`), 2 alarmas de errores/tráfico y política de ciclo de vida en ECR conservando las últimas 2 imágenes.
 
 ---
