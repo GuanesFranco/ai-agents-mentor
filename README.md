@@ -163,7 +163,7 @@ python -m ruff check .
 python -m pytest -q
 ```
 
-Los **35 tests** corren 100% offline con dobles (`FakeLLM` y `FakeEmbedder`) y cubren ingesta, búsqueda híbrida, las 3 memorias, cliente LLM con reintentos, API, seguridad y UI.
+Los **36 tests** corren 100% offline con dobles (`FakeLLM` y `FakeEmbedder`) y cubren ingesta, búsqueda híbrida, las 3 memorias, cliente LLM con reintentos, API, seguridad y UI.
 
 - [docs/arquitectura.md](docs/arquitectura.md) — diagramas de flujo, secuencia, búsqueda híbrida, memoria y despliegue en AWS.
 - [docs/decisiones.md](docs/decisiones.md) — por qué se eligió cada tecnología y qué trade-offs tiene.

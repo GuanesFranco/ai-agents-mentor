@@ -7,7 +7,7 @@ Métrica de calidad = cobertura promedio de conceptos esperados (0–1).
 
 | Modelo | Entorno | Calidad (0–1) | Rechaza off-topic | Latencia consulta normal | Tokens prompt | Tokens salida |
 |---|---|---|---|---|---|---|
-| **`qwen/qwen3.8-27b`** | Producción AWS (`us-east-2` + Groq) | **1.00** | sí (0 tok) | **1.3–1.6 s** *(13.2 s prom. en ráfaga continua con `Retry-After`)* | 1169 | 532 |
+| **`qwen/qwen3.8-27b`** | Producción AWS (`us-east-2` + Groq) | **1.00** | sí | **1.3–1.6 s** *(13.2 s prom. en ráfaga continua con `Retry-After`)* | 1169 | 532 |
 
 ### Detalle por pregunta (`qwen/qwen3.8-27b`)
 
@@ -20,7 +20,7 @@ Métrica de calidad = cobertura promedio de conceptos esperados (0–1).
 | ¿Qué es context engineering y cómo evitar la degradación del contexto? | 1.00 |
 | ¿Cómo diseñar buenas herramientas (tools) para agentes de IA? | 1.00 |
 | ¿Cuáles son los principales riesgos de seguridad en aplicaciones con LLMs y agentes según OWASP? | 1.00 |
-| ¿Cuál es la capital de Francia? *(off-topic, 0 tokens)* | 1.00 |
+| ¿Cuál es la capital de Francia? *(fuera de tema)* | 1.00 |
 
 ## Referencia histórica de selección de modelo local en CPU (Ollama)
 
